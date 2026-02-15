@@ -35,7 +35,7 @@ python main.py "https://www.bilibili.com/video/BVxxxx"
 常用参数：
 ```bash
 python main.py "<url>" \
-  --output "D:/Obsidian/Notes" \
+  --output "/path/to/obsidian/notes" \
   --provider glm \
   --api-key "$GLM_API_KEY" \
   --text-model glm-4.7-flash \
@@ -47,7 +47,8 @@ python main.py "<url>" \
 快速参数组合：
 - 仅文本笔记：`python main.py "<url>" --format link summary`
 - 图文笔记：`python main.py "<url>" --format link screenshot toc summary --vision`
-- 输出到指定目录：`python main.py "<url>" --output "D:/Notes"`
+- 输出到指定目录：`python main.py "<url>" --output "/path/to/notes"`
+- 自定义附件目录与笔记子目录：`python main.py "<url>" --assets-dir-name attachments --note-subdir "courses/bilibili"`
 - 仅查看摘要信息（不打印全文）：默认行为
 - 需要终端打印全文：追加 `--print-markdown`
 - 交互结束停留：追加 `--pause`
@@ -88,6 +89,7 @@ python main.py "<url>" \
 更多细化见：
 - `references/runtime-playbook.md`
 - `references/output-quality-checklist.md`
+- `QUICK_REFERENCE.md`（常用命令与参数速查）
 - 仅按需读取 `references/` 执行参考；`docs/` 仅用于开发设计，不作为默认执行输入。
 
 ## References 使用指南
@@ -119,6 +121,11 @@ pip install -r requirements.txt
 ```bash
 cp .env.example .env
 ```
+
+关键路径配置：
+- `OUTPUT_DIR`：笔记输出根目录
+- `NOTE_SUBDIR`：笔记子目录（相对 `OUTPUT_DIR`）
+- `ASSETS_DIR_NAME`：截图附件根目录名（默认 `assets`）
 
 ## 可靠性规则
 

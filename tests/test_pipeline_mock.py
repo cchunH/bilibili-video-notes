@@ -210,6 +210,88 @@ class MockPipelineTests(unittest.TestCase):
             self.assertIn("![](<assets/rag基本流程/file-", result.markdown)
 
     @patch("note_generator.resolve_ffmpeg", return_value="/usr/bin/ffmpeg")
+    def test_custom_assets_dir_and_note_subdir(self, _mock_which):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cache = root / "cache"
+            notes = root / "notes"
+            cache.mkdir(parents=True, exist_ok=True)
+            notes.mkdir(parents=True, exist_ok=True)
+
+            audio_file = cache / "BV4.mp3"
+            video_file = cache / "BV4.mp4"
+            audio_file.write_bytes(b"audio")
+            video_file.write_bytes(b"video")
+
+            class Downloader:
+                def download_audio(self, *_):
+                    return AudioMeta(
+                        video_id="BV4x",
+                        title="rag基本流程",
+                        duration=90,
+                        platform="bilibili",
+                        file_path=str(audio_file),
+                        raw_info={"tags": []},
+                    )
+
+                def download_video(self, *_):
+                    return str(video_file)
+
+                def download_subtitles(self, *_):
+                    return TranscriptResult(
+                        language="zh",
+                        full_text="截图测试",
+                        segments=[TranscriptSegment(start=5, end=10, text="截图测试")],
+                    )
+
+            class ScreenshotLLMRouter(DummyLLMRouter):
+                def __init__(self):
+                    super().__init__(
+                        text_response=(
+                            "## 核心概念\\n内容\\n"
+                            "## 方法与步骤\\n内容 *Screenshot-[00:05]*\\n"
+                            "## 常见误区/注意事项\\n内容\\n"
+                            "## 实操要点\\n内容\\n"
+                            "## 术语与速查\\n内容\\n"
+                            "## AI 总结\\n内容"
+                        )
+                    )
+
+            def fake_generate_screenshot(video_path, output_dir, timestamp, index, **kwargs):
+                out = Path(output_dir)
+                out.mkdir(parents=True, exist_ok=True)
+                name = kwargs.get("output_name", f"file-{timestamp}.png")
+                p = out / name
+                p.write_bytes(b"png")
+                return str(p)
+
+            cfg = NoteGeneratorConfig(
+                output_dir=str(notes),
+                cache_dir=str(cache),
+                cleanup_policy="always",
+                assets_dir_name="attachments",
+                note_subdir="courses/bilibili",
+            )
+
+            with patch("note_generator.BilibiliDownloader", return_value=Downloader()), \
+                 patch("note_generator.get_transcriber", return_value=DummyTranscriber()), \
+                 patch("note_generator.LLMRouter", return_value=ScreenshotLLMRouter()), \
+                 patch("note_generator.generate_screenshot", side_effect=fake_generate_screenshot):
+                generator = NoteGenerator(cfg)
+                result = generator.generate(
+                    video_url="https://www.bilibili.com/video/BV4x?p=6",
+                    output_format=["summary", "screenshot"],
+                    task_id="taskok04",
+                )
+
+            self.assertIn("attachments/rag基本流程/file-", result.markdown)
+            self.assertIn("![](<attachments/rag基本流程/file-", result.markdown)
+            note_path = Path(result.output_path)
+            self.assertTrue(note_path.exists())
+            self.assertIn("courses", note_path.parts)
+            self.assertIn("bilibili", note_path.parts)
+
+    @patch("note_generator.resolve_ffmpeg", return_value="/usr/bin/ffmpeg")
     def test_screenshot_fallback_when_no_marker(self, _mock_which):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

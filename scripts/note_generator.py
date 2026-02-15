@@ -38,6 +38,8 @@ class NoteGeneratorConfig:
         output_dir: Optional[str] = None,
         cache_dir: Optional[str] = None,
         cookies_file: str = "cookies.txt",
+        assets_dir_name: str = "assets",
+        note_subdir: str = "",
         transcriber_type: str = "fast-whisper",
         whisper_model: str = "base",
         device: str = "auto",
@@ -54,6 +56,10 @@ class NoteGeneratorConfig:
         self.output_dir = Path(output_dir or os.getenv("OUTPUT_DIR", Path.cwd() / "notes")).resolve()
         self.cache_dir = Path(cache_dir or os.getenv("CACHE_DIR", Path.cwd() / "cache")).resolve()
         self.cookies_file = cookies_file or os.getenv("COOKIES_FILE", "cookies.txt")
+        raw_assets_dir_name = assets_dir_name or os.getenv("ASSETS_DIR_NAME", "assets")
+        self.assets_dir_name = self._normalize_rel_setting(raw_assets_dir_name, default="assets")
+        raw_note_subdir = note_subdir if note_subdir is not None else os.getenv("NOTE_SUBDIR", "")
+        self.note_subdir = self._normalize_rel_setting(raw_note_subdir, default="")
         self.transcriber_type = transcriber_type or os.getenv("TRANSCRIBER_TYPE", "fast-whisper")
         self.whisper_model = whisper_model or os.getenv("WHISPER_MODEL", "base")
         self.device = device or os.getenv("WHISPER_DEVICE", "auto")
@@ -71,6 +77,22 @@ class NoteGeneratorConfig:
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+    @staticmethod
+    def _normalize_rel_setting(raw: Optional[str], default: str = "") -> str:
+        value = (raw or "").strip().replace("\\", "/")
+        if not value:
+            return default
+
+        parts = []
+        for part in value.split("/"):
+            part = part.strip()
+            if not part or part in {".", ".."}:
+                continue
+            parts.append(part)
+
+        normalized = "/".join(parts)
+        return normalized or default
 
 
 class NoteGenerator:
@@ -275,7 +297,7 @@ class NoteGenerator:
         platform: str,
         obsidian_dir: Optional[str],
     ) -> Tuple[str, str]:
-        output_root = Path(obsidian_dir).expanduser().resolve() if obsidian_dir else self.config.output_dir
+        output_root = self._resolve_output_root(obsidian_dir)
         note_file_name = self._safe_title(audio_meta.title)
 
         self._update_status(task_id, "postprocessing", "后处理标记")
@@ -298,6 +320,12 @@ class NoteGenerator:
             note_file_name=note_file_name,
         )
         return markdown, output_path
+
+    def _resolve_output_root(self, obsidian_dir: Optional[str]) -> Path:
+        base_root = Path(obsidian_dir).expanduser().resolve() if obsidian_dir else self.config.output_dir
+        if self.config.note_subdir:
+            return base_root / self.config.note_subdir
+        return base_root
 
     def cleanup(self, task_id: Optional[str] = None):
         if self.config.cleanup_policy != "always":
@@ -392,7 +420,8 @@ class NoteGenerator:
     ) -> str:
         markers = extract_screenshot_markers(markdown)
 
-        assets_dir = output_root / "assets" / note_file_name
+        assets_rel_root = self.config.assets_dir_name
+        assets_dir = output_root / Path(assets_rel_root) / note_file_name
         assets_dir.mkdir(parents=True, exist_ok=True)
 
         if not markers:
@@ -415,7 +444,7 @@ class NoteGenerator:
                         output_name=output_name,
                         image_format="png",
                     )
-                    rel = f"assets/{note_file_name}/{Path(image_path).name}"
+                    rel = f"{assets_rel_root}/{note_file_name}/{Path(image_path).name}"
                     preview_lines.append(f"- {self._image_markdown(rel)} - 时间: {format_time(ts)}")
                 except Exception as exc:
                     logger.warning("回退截图失败(%s): %s", ts, exc)
@@ -451,7 +480,7 @@ class NoteGenerator:
                     output_name=output_name,
                     image_format="png",
                 )
-                rel = f"assets/{note_file_name}/{Path(image_path).name}"
+                rel = f"{assets_rel_root}/{note_file_name}/{Path(image_path).name}"
                 markdown = markdown.replace(marker, self._image_markdown(rel), 1)
                 preview_lines.append(f"- {self._image_markdown(rel)} - 时间: {format_time(ts)}")
             except Exception as exc:

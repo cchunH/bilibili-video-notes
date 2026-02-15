@@ -84,6 +84,22 @@ def _normalize_path(raw: str) -> Path:
     return resolved
 
 
+def _normalize_rel_setting(raw: Optional[str], default: str = "") -> str:
+    value = (raw or "").strip().replace("\\", "/")
+    if not value:
+        return default
+
+    parts = []
+    for part in value.split("/"):
+        part = part.strip()
+        if not part or part in {".", ".."}:
+            continue
+        parts.append(part)
+
+    normalized = "/".join(parts)
+    return normalized or default
+
+
 def _provider_key_env(provider: str) -> Optional[str]:
     provider = (provider or "").lower()
     key_map = {
@@ -121,6 +137,8 @@ class PathSettings:
     output_dir: Path
     cache_dir: Path
     cookies_file: str
+    assets_dir_name: str
+    note_subdir: str
 
 
 @dataclass
@@ -154,6 +172,8 @@ class AppConfig:
         output_dir: Optional[str] = None,
         cache_dir: Optional[str] = None,
         cookies_file: Optional[str] = None,
+        assets_dir_name: Optional[str] = None,
+        note_subdir: Optional[str] = None,
         transcriber_type: Optional[str] = None,
         whisper_model: Optional[str] = None,
         device: Optional[str] = None,
@@ -209,6 +229,14 @@ class AppConfig:
             _first_non_empty(cache_dir, _env("CACHE_DIR"), str(Path.cwd() / "cache")) or str(Path.cwd() / "cache")
         )
         resolved_cookies = _first_non_empty(cookies_file, _env("COOKIES_FILE"), "cookies.txt") or "cookies.txt"
+        resolved_assets_dir_name = _normalize_rel_setting(
+            _first_non_empty(assets_dir_name, _env("ASSETS_DIR_NAME"), "assets"),
+            default="assets",
+        )
+        resolved_note_subdir = _normalize_rel_setting(
+            _first_non_empty(note_subdir, _env("NOTE_SUBDIR"), ""),
+            default="",
+        )
 
         resolved_transcriber = _first_non_empty(
             transcriber_type, _env("TRANSCRIBER_TYPE"), "fast-whisper"
@@ -242,6 +270,8 @@ class AppConfig:
                 output_dir=resolved_output_dir,
                 cache_dir=resolved_cache_dir,
                 cookies_file=resolved_cookies,
+                assets_dir_name=resolved_assets_dir_name,
+                note_subdir=resolved_note_subdir,
             ),
             pipeline=PipelineSettings(
                 enable_vision=resolved_enable_vision,
@@ -263,6 +293,8 @@ class AppConfig:
             f"base={self.llm.base_url}, "
             f"api_key={mask_secret(self.llm.api_key)}, "
             f"output={self.paths.output_dir}, "
+            f"note_subdir={self.paths.note_subdir or '<none>'}, "
+            f"assets_dir={self.paths.assets_dir_name}, "
             f"cache={self.paths.cache_dir}, "
             f"cleanup={self.pipeline.cleanup_policy}"
         )

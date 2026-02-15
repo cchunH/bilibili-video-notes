@@ -43,6 +43,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("-o", "--output", default=None, help="Obsidian 输出目录")
     parser.add_argument("-c", "--cache", default=None, help="缓存目录")
     parser.add_argument("--cookies", default=None, help="cookies 文件路径（可选）")
+    parser.add_argument("--assets-dir-name", default=None, help="附件目录名（默认 assets）")
+    parser.add_argument("--note-subdir", default=None, help="笔记子目录（相对 output）")
 
     parser.add_argument("--provider", default=None, help="LLM 提供商：openai/glm/deepseek/qwen/ollama")
     parser.add_argument("--api-key", default=None)
@@ -84,6 +86,8 @@ def main() -> int:
         output_dir=args.output,
         cache_dir=args.cache,
         cookies_file=args.cookies,
+        assets_dir_name=args.assets_dir_name,
+        note_subdir=args.note_subdir,
         transcriber_type=args.transcriber,
         whisper_model=args.whisper_model,
         device=args.device,
@@ -97,6 +101,8 @@ def main() -> int:
         output_dir=str(app_config.paths.output_dir),
         cache_dir=str(app_config.paths.cache_dir),
         cookies_file=app_config.paths.cookies_file,
+        assets_dir_name=app_config.paths.assets_dir_name,
+        note_subdir=app_config.paths.note_subdir,
         transcriber_type=app_config.transcriber_type,
         whisper_model=app_config.whisper_model,
         device=app_config.device,

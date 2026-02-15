@@ -21,6 +21,32 @@ class ConfigPathTests(unittest.TestCase):
             normalized = str(path).replace("\\", "/")
             self.assertEqual(normalized, "D:/Notes")
 
+    def test_additional_path_settings_from_env(self):
+        with patch.dict(
+            cfg.os.environ,
+            {
+                "ASSETS_DIR_NAME": "attachments",
+                "NOTE_SUBDIR": "courses/bilibili",
+            },
+            clear=False,
+        ):
+            app = cfg.AppConfig.from_sources()
+            self.assertEqual(app.paths.assets_dir_name, "attachments")
+            self.assertEqual(app.paths.note_subdir, "courses/bilibili")
+
+    def test_rel_setting_normalization(self):
+        with patch.dict(
+            cfg.os.environ,
+            {
+                "ASSETS_DIR_NAME": "\\assets\\images\\",
+                "NOTE_SUBDIR": "../notes\\weekly/",
+            },
+            clear=False,
+        ):
+            app = cfg.AppConfig.from_sources()
+            self.assertEqual(app.paths.assets_dir_name, "assets/images")
+            self.assertEqual(app.paths.note_subdir, "notes/weekly")
+
 
 if __name__ == "__main__":
     unittest.main()

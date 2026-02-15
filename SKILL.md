@@ -61,6 +61,7 @@ python main.py "<url>" \
 - 交互结束停留：追加 `--pause`
 - 仅查看当前生效配置：追加 `--show-config`
 - 自动化无交互场景：可显式传 `--yes` 跳过确认
+- 分级确认策略：`--confirm-level strict|soft|off`（默认 `strict`）
 
 ### 核心模块
 

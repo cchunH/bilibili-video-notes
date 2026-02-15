@@ -77,6 +77,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--pause", action="store_true", help="执行完成后等待 Enter 再退出（交互模式）")
     parser.add_argument("--show-config", action="store_true", help="仅打印生效配置并退出")
     parser.add_argument("--yes", action="store_true", help="跳过执行前确认（自动化场景）")
+    parser.add_argument(
+        "--confirm-level",
+        choices=["strict", "soft", "off"],
+        default=os.getenv("CONFIRM_LEVEL", "strict"),
+        help="执行前确认等级：strict(每次确认)/soft(有变更才确认)/off(不确认)",
+    )
 
     # 兼容旧参数（默认忽略策略）
     parser.add_argument("--cleanup-audio", action="store_true", help="已废弃：统一由 --cleanup 控制")
@@ -154,7 +160,7 @@ def _prompt_value(label: str, default: Optional[str] = None, secret: bool = Fals
         print("该项必填，请重新输入。")
 
 
-def _ensure_persistent_config(args: argparse.Namespace, app_config: AppConfig) -> AppConfig:
+def _ensure_persistent_config(args: argparse.Namespace, app_config: AppConfig) -> Tuple[AppConfig, Dict[str, str]]:
     env_updates: Dict[str, str] = {}
     missing = _required_missing_items(app_config)
 
@@ -189,7 +195,7 @@ def _ensure_persistent_config(args: argparse.Namespace, app_config: AppConfig) -
             os.environ[key] = value
         logger.info("已将配置写入 %s: %s", env_path, ", ".join(sorted(env_updates.keys())))
 
-        return AppConfig.from_sources(
+        refreshed = AppConfig.from_sources(
             provider=args.provider,
             api_key=args.api_key,
             api_base=args.api_base,
@@ -209,8 +215,9 @@ def _ensure_persistent_config(args: argparse.Namespace, app_config: AppConfig) -
             max_screenshots=args.max_screenshots,
             cleanup_policy=args.cleanup,
         )
+        return refreshed, env_updates
 
-    return app_config
+    return app_config, env_updates
 
 
 def _print_run_confirmation(args: argparse.Namespace, app_config: AppConfig) -> None:
@@ -230,15 +237,50 @@ def _print_run_confirmation(args: argparse.Namespace, app_config: AppConfig) -> 
     print(f"清理策略: {app_config.pipeline.cleanup_policy}")
 
 
-def _confirm_before_run(args: argparse.Namespace, app_config: AppConfig) -> bool:
-    _print_run_confirmation(args, app_config)
+def _critical_cli_override(args: argparse.Namespace) -> bool:
+    critical_values = [
+        args.output,
+        args.cache,
+        args.cookies,
+        args.assets_dir_name,
+        args.note_subdir,
+        args.provider,
+        args.api_base,
+        args.api_key,
+        args.text_model,
+        args.model,
+        args.vision_model,
+    ]
+    return any(v is not None and str(v).strip() != "" for v in critical_values)
+
+
+def _confirm_before_run(
+    args: argparse.Namespace,
+    app_config: AppConfig,
+    env_updates: Dict[str, str],
+) -> bool:
+    confirm_level = (args.confirm_level or "strict").lower()
 
     if args.yes:
         logger.info("已通过 --yes 跳过交互确认。")
         return True
 
+    if confirm_level == "off":
+        logger.info("confirm-level=off，跳过执行前确认。")
+        return True
+
+    _print_run_confirmation(args, app_config)
+
+    if confirm_level == "soft":
+        need_confirm = bool(env_updates) or _critical_cli_override(args)
+        if not need_confirm:
+            logger.info("confirm-level=soft，未检测到关键变更，自动继续执行。")
+            return True
+
     if not _is_interactive():
-        logger.error("当前非交互终端，无法进行执行前确认。请在交互终端运行，或显式使用 --yes。")
+        logger.error(
+            "当前非交互终端，无法进行执行前确认。请在交互终端运行，或显式使用 --yes / --confirm-level off。"
+        )
         return False
 
     choice = input("确认以上配置并开始执行？[y/N]: ").strip().lower()
@@ -269,13 +311,13 @@ def main() -> int:
         cleanup_policy=args.cleanup,
     )
 
-    app_config = _ensure_persistent_config(args, app_config)
+    app_config, env_updates = _ensure_persistent_config(args, app_config)
     logger.info("有效配置: %s", app_config.cli_summary())
     if args.show_config:
         print(app_config.cli_summary())
         return 0
 
-    if not _confirm_before_run(args, app_config):
+    if not _confirm_before_run(args, app_config, env_updates):
         print("已取消执行。")
         return 2
 

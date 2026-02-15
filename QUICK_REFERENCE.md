@@ -35,6 +35,11 @@ python main.py "<url>" --show-config
 
 # 自动化执行（跳过交互确认）
 python main.py "<url>" --yes
+
+# 分级确认策略
+python main.py "<url>" --confirm-level strict
+python main.py "<url>" --confirm-level soft
+python main.py "<url>" --confirm-level off
 ```
 
 ## 关键环境变量
@@ -62,6 +67,12 @@ BILI_PROXY_MODE=auto
 - `--output/--cache/--cookies` 优先级高于环境变量。
 - Windows 与 Linux 都支持；在 WSL 下 `D:/Notes` 会自动映射为 `/mnt/d/Notes`。
 - 若 `.env` 未配置 `OUTPUT_DIR`，且本机存在 `D:/Notes`，会优先使用该目录。
+
+## 确认分级
+
+- `strict`：每次执行前都要求确认（默认，推荐）。
+- `soft`：仅当检测到关键变更（CLI 覆盖/新写入 .env）时要求确认。
+- `off`：跳过确认，仅用于自动化流水线。
 
 ## 网络与代理速查
 

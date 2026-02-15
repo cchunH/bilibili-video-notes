@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Application configuration loader with env compatibility."""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+
+def _first_non_empty(*values: Optional[str]) -> Optional[str]:
+    for value in values:
+        if value is None:
+            continue
+        if isinstance(value, str) and value.strip() == "":
+            continue
+        return value
+    return None
+
+
+def _env(*keys: str) -> Optional[str]:
+    for key in keys:
+        value = os.getenv(key)
+        if value is not None and value != "":
+            return value
+    return None
+
+
+def _bool_env(*keys: str, default: bool = False) -> bool:
+    value = _env(*keys)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int_env(*keys: str, default: int) -> int:
+    value = _env(*keys)
+    if value is None:
+        return default
+    try:
+        return int(value)
+    except ValueError:
+        return default
+
+
+def _normalize_path(raw: str) -> Path:
+    """Normalize user path and support Windows drive path under Linux runtime."""
+    value = (raw or "").strip()
+    if not value:
+        return Path.cwd()
+
+    # Convert windows style path like D:/Notes or D:\\Notes only for non-Windows runtime.
+    if os.name != "nt":
+        match = re.match(r"^([A-Za-z]):[\\\\/](.*)$", value)
+        if match:
+            drive = match.group(1).lower()
+            rest = match.group(2).replace("\\", "/")
+            return Path(f"/mnt/{drive}/{rest}")
+    return Path(value).expanduser()
+
+
+def _provider_key_env(provider: str) -> Optional[str]:
+    provider = (provider or "").lower()
+    key_map = {
+        "openai": "OPENAI_API_KEY",
+        "glm": "GLM_API_KEY",
+        "zhipu": "ZHIPU_API_KEY",
+        "deepseek": "DEEPSEEK_API_KEY",
+        "qwen": "QWEN_API_KEY",
+        "moonshot": "MOONSHOT_API_KEY",
+    }
+    env_key = key_map.get(provider)
+    return os.getenv(env_key) if env_key else None
+
+
+def mask_secret(secret: Optional[str]) -> str:
+    if not secret:
+        return "<empty>"
+    if len(secret) <= 8:
+        return "*" * len(secret)
+    return f"{secret[:4]}...{secret[-4:]}"
+
+
+@dataclass
+class LLMSettings:
+    provider: str
+    api_key: Optional[str]
+    base_url: str
+    text_model: str
+    vision_model: str
+    enable_thinking: bool
+
+
+@dataclass
+class PathSettings:
+    output_dir: Path
+    cache_dir: Path
+    cookies_file: str
+
+
+@dataclass
+class PipelineSettings:
+    enable_vision: bool
+    cleanup_policy: str
+    max_screenshots: int
+
+
+@dataclass
+class AppConfig:
+    llm: LLMSettings
+    paths: PathSettings
+    pipeline: PipelineSettings
+    transcriber_type: str
+    whisper_model: str
+    device: str
+
+    @classmethod
+    def from_sources(
+        cls,
+        *,
+        provider: Optional[str] = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        text_model: Optional[str] = None,
+        model_compat: Optional[str] = None,
+        vision_model: Optional[str] = None,
+        enable_vision: Optional[bool] = None,
+        enable_thinking: Optional[bool] = None,
+        output_dir: Optional[str] = None,
+        cache_dir: Optional[str] = None,
+        cookies_file: Optional[str] = None,
+        transcriber_type: Optional[str] = None,
+        whisper_model: Optional[str] = None,
+        device: Optional[str] = None,
+        max_screenshots: Optional[int] = None,
+        cleanup_policy: Optional[str] = None,
+    ) -> "AppConfig":
+        resolved_provider = (
+            _first_non_empty(provider, _env("LLM_PROVIDER"), "glm") or "glm"
+        ).lower()
+
+        resolved_api_key = _first_non_empty(
+            api_key,
+            _env("LLM_API_KEY"),
+            _provider_key_env(resolved_provider),
+            _env("OPENAI_API_KEY"),
+        )
+
+        resolved_api_base = _first_non_empty(
+            api_base,
+            _env("LLM_BASE_URL", "BASE_URL"),
+            "https://open.bigmodel.cn/api/paas/v4",
+        )
+
+        resolved_text_model = _first_non_empty(
+            text_model,
+            model_compat,
+            _env("LLM_TEXT_MODEL", "LLM_MODEL", "MODEL_NAME"),
+            "glm-4.7-flash",
+        )
+
+        resolved_vision_model = _first_non_empty(
+            vision_model,
+            _env("LLM_VISION_MODEL"),
+            "glm-4.6v-flashx",
+        )
+
+        resolved_enable_vision = (
+            enable_vision
+            if enable_vision is not None
+            else _bool_env("ENABLE_VISION", default=False)
+        )
+
+        resolved_enable_thinking = (
+            enable_thinking
+            if enable_thinking is not None
+            else _bool_env("LLM_ENABLE_THINKING", default=False)
+        )
+
+        resolved_output_dir = _normalize_path(
+            _first_non_empty(output_dir, _env("OUTPUT_DIR"), str(Path.cwd() / "notes")) or str(Path.cwd() / "notes")
+        )
+        resolved_cache_dir = _normalize_path(
+            _first_non_empty(cache_dir, _env("CACHE_DIR"), str(Path.cwd() / "cache")) or str(Path.cwd() / "cache")
+        )
+        resolved_cookies = _first_non_empty(cookies_file, _env("COOKIES_FILE"), "cookies.txt") or "cookies.txt"
+
+        resolved_transcriber = _first_non_empty(
+            transcriber_type, _env("TRANSCRIBER_TYPE"), "fast-whisper"
+        ) or "fast-whisper"
+        resolved_whisper = _first_non_empty(
+            whisper_model, _env("WHISPER_MODEL"), "base"
+        ) or "base"
+        resolved_device = _first_non_empty(device, _env("WHISPER_DEVICE"), "auto") or "auto"
+
+        resolved_max_screenshots = (
+            max_screenshots
+            if max_screenshots is not None
+            else _int_env("MAX_SCREENSHOTS", "MAX_FRAMES", default=12)
+        )
+
+        resolved_cleanup = (
+            _first_non_empty(cleanup_policy, _env("CLEANUP_POLICY"), "always")
+            or "always"
+        )
+
+        return cls(
+            llm=LLMSettings(
+                provider=resolved_provider,
+                api_key=resolved_api_key,
+                base_url=resolved_api_base,
+                text_model=resolved_text_model,
+                vision_model=resolved_vision_model,
+                enable_thinking=resolved_enable_thinking,
+            ),
+            paths=PathSettings(
+                output_dir=resolved_output_dir,
+                cache_dir=resolved_cache_dir,
+                cookies_file=resolved_cookies,
+            ),
+            pipeline=PipelineSettings(
+                enable_vision=resolved_enable_vision,
+                cleanup_policy=resolved_cleanup,
+                max_screenshots=resolved_max_screenshots,
+            ),
+            transcriber_type=resolved_transcriber,
+            whisper_model=resolved_whisper,
+            device=resolved_device,
+        )
+
+    def cli_summary(self) -> str:
+        return (
+            f"provider={self.llm.provider}, "
+            f"text_model={self.llm.text_model}, "
+            f"vision_model={self.llm.vision_model}, "
+            f"vision={self.pipeline.enable_vision}, "
+            f"thinking={self.llm.enable_thinking}, "
+            f"base={self.llm.base_url}, "
+            f"api_key={mask_secret(self.llm.api_key)}, "
+            f"output={self.paths.output_dir}, "
+            f"cache={self.paths.cache_dir}, "
+            f"cleanup={self.pipeline.cleanup_policy}"
+        )

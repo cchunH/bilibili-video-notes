@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Virtual env
+.venv/
+venv/
+
+# Local secrets/config
+.env
+cookies.txt
+bilibili_cookies.txt
+
+# Generated runtime artifacts
+cache/
+downloads/
+notes/
+scripts/cache/
+scripts/downloads/
+*.status.json
+
+# OS/editor
+.DS_Store
+Thumbs.db
+
+# Mistaken Windows-path artifact inside repo
+D:/

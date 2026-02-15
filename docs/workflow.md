@@ -1,235 +1,88 @@
-# B站视频笔记工作流详解
+# 网课笔记流水线（当前实现）
 
-## 前置准备
+## 1. 目标
 
-### 1. 安装依赖
+将网课视频自动转成可复习的 Obsidian 笔记，主流程：
 
-```bash
-# 安装 Python 依赖
-pip install fast-whisper pydub ffmpeg-python yt-dlp
+`视频 URL -> 下载音频/视频 -> 字幕或转写 -> LLM 结构化总结 -> 可选截图 -> Obsidian 落盘 -> 清理`
 
-# 安装 FFmpeg (必须)
-# Windows: 下载 https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
-# 添加到 PATH 环境变量
-```
+## 2. 入口与执行
 
-### 2. 配置 B站 Cookie
+CLI 入口：`main.py`
 
 ```bash
-# 方法 1: yt-dlp 配置文件
-mkdir -p ~/.config/yt-dlp
-cat > ~/.config/yt-dlp/yt-dlp.conf << 'EOF'
-cookies-from-browser: chrome
-cookiefile: ~/.config/yt-dlp/cookies.txt
-# 或者直接在环境变量中设置
-export BILI_SESSDATA="your_sessdata_value"
-EOF
-
-# 方法 2: 从浏览器导出 cookies.txt
-# Chrome: Settings -> Privacy and security -> Cookies -> See all cookies and site data
-# 复制 "bilibili.com" 的 cookies.txt 到配置目录
+python main.py "https://www.bilibili.com/video/BVxxxx" \
+  --format summary screenshot \
+  --output "D:/Notes" \
+  --cleanup always
 ```
 
-## 工作流步骤
+核心编排：`scripts/note_generator.py`
 
-### Step 1: 下载视频
+## 3. 运行阶段（与状态文件一致）
 
-```bash
-# 下载到当前目录
-yt-dlp --cookies-from-browser chrome "https://www.bilibili.com/video/BVxxxxx"
+状态文件：`cache/<task_id>.status.json`
 
-# 下载到指定目录
-yt-dlp --cookies-from-browser chrome -o "downloads/%(title)s.%(ext)s" "https://www.bilibili.com/video/BVxxxxx"
+1. `parsing`：解析输入与初始化配置。
+2. `downloading`：下载音频（必要）。
+3. `downloading_video`：下载视频（`screenshot` 或 `--vision` 才触发）。
+4. `transcribing`：先尝试平台字幕，失败时 fallback 到 Whisper。
+5. `summarizing`：LLM 生成“知识点导向”Markdown。
+6. `postprocessing`：替换跳转标记与截图标记。
+7. `saving`：写入 Obsidian。
+8. `success` / `failed`：落盘最终状态。
 
-# 下载高清画质
-yt-dlp -f "bestvideo[height<=1080]+bestaudio/best[height<=1080]" "https://www.bilibili.com/video/BVxxxxx"
-```
+## 4. 关键设计
 
-### Step 2: 语音转录 (VAD 优化)
+### 4.1 文本优先，视觉增强可降级
 
-```python
-# transcribe_with_vad.py
-import json
-from fast_whisper import WhisperModel
+- 笔记主产物始终是结构化文本。
+- 视频下载或截图失败不应阻断 summary 产出。
 
-def transcribe_with_vad(video_path, output_json="transcript.json"):
-    """VAD 优化转录，返回带时间戳的 JSON"""
-    model = WhisperModel("base", device="cuda" if __import__('torch').cuda.is_available() else "cpu")
+### 4.2 截图链路
 
-    segments, info = model.transcribe(
-        video_path,
-        vad_filter=True,           # 启用语音活动检测
-        word_timestamps=True,      # 每个词的时间戳
-        condition_on_previous_text=True,
-        language="zh"              # 中文字幕
-    )
+- 优先使用模型输出的 `*Screenshot-[mm:ss]*` 标记。
+- 若没有标记，自动启用“回退截图”策略：从转录分段选时间点生成少量截图。
+- 图片统一落到：`assets/<noteFileName>/file-YYYYMMDDHHmmssSSS.png`
+- Markdown 链接格式统一：`![](<assets/...>)`（兼容空格/中文路径）。
 
-    transcript_data = {
-        "duration": info.duration,
-        "language": info.language,
-        "segments": []
-    }
+### 4.3 清理策略
 
-    for segment in segments:
-        segment_info = {
-            "start": segment.start,
-            "end": segment.end,
-            "text": segment.text.strip(),
-            "words": [{"word": w.word, "start": w.start, "end": w.end} for w in segment.words]
-        }
-        transcript_data["segments"].append(segment_info)
+- `cleanup=always`：成功/失败都会清理临时大文件（音频、视频）。
 
-    with open(output_json, "w", encoding="utf-8") as f:
-        json.dump(transcript_data, f, ensure_ascii=False, indent=2)
+## 5. 网络策略（B 站）
 
-    return transcript_data
+下载器支持自动网络重试与策略切换：
 
-if __name__ == "__main__":
-    transcribe_with_vad("video.mp4")
-```
+- `direct`：直连（禁用环境代理）。
+- `proxy`：仅代理。
+- `auto`：直连/代理自动回退。
 
-### Step 3: 智能抽帧
+相关环境变量：
+- `BILI_PROXY_MODE=auto|direct|proxy`
+- `BILI_PROXY_URL=http://host:port`
+- `BILI_FORCE_DIRECT=true`（兼容旧键）
 
-```python
-# extract_frames_smart.py
-import subprocess
-import json
+## 6. 输出约束（当前模板）
 
-def extract_keyframes(video_path, transcript_path, output_dir="frames"):
-    """根据转录内容智能抽帧"""
-    import os
-    os.makedirs(output_dir, exist_ok=True)
+LLM 产物必须包含：
 
-    with open(transcript_path, "r", encoding="utf-8") as f:
-        transcript = json.load(f)
+- `## 核心概念`
+- `## 方法与步骤`
+- `## 常见误区/注意事项`
+- `## 实操要点`
+- `## 术语与速查`
+- `## AI 总结`
 
-    # 关键词触发截图
-    keywords = [
-        # 代码相关
-        "```", "function", "const", "let", "var", "import", "from",
-        # 结构相关
-        "→", "→→", "列表", "步骤", "流程",
-        # 关键词
-        "重点", "注意", "技巧", "总结"
-    ]
+## 7. 失败边界与恢复
 
-    # FFmpeg 命令模板
-    # 每个关键句后的 1-2 秒截图
-    timestamps = set()
-    for segment in transcript["segments"]:
-        text = segment["text"]
-        # 检查是否包含关键词
-        if any(kw in text for kw in keywords):
-            # 在句子开始后 0.5 秒截图
-            timestamps.add(int(segment["start"] + 0.5))
+- 无法下载音频：任务失败，输出可操作报错。
+- 无字幕且转写器不可用：任务失败，提示缺失依赖。
+- LLM 返回空：任务失败并写状态。
+- 截图失败：保留文本笔记，局部标记为截图失败，不中断主流程。
 
-    # 按时间戳排序
-    timestamps = sorted(timestamps)
+## 8. 下一阶段（规划）
 
-    # FFmpeg 抽帧命令
-    for i, ts in enumerate(timestamps):
-        output_file = f"{output_dir}/frame_{i:04d}_{ts:06d}.jpg"
-        cmd = [
-            "ffmpeg",
-            "-ss", str(ts),
-            "-i", video_path,
-            "-vf", "scale=1280:720",  # 720p
-            "-frames:v", "1",
-            "-q:v", "2",              # 高质量
-            "-y",  # 覆盖
-            output_file
-        ]
-        subprocess.run(cmd, check=True, capture_output=True)
-
-    return timestamps
-
-if __name__ == "__main__":
-    extract_keyframes("video.mp4", "transcript.json")
-```
-
-### Step 4: 生成 Obsidian 笔记
-
-```markdown
-# {{课程标题}}
-
-> B站跳转: [视频链接](https://www.bilibili.com/video/BVxxxxx)
-
-## 课时 {{章节号}}
-
-### {{知识点标题}}
-
-{{知识点内容摘要}}
-
-> [视频跳转](https://www.bilibili.com/video/BVxxxxx?t={{秒数}})
-
-![{{章节}}_{{知识点}}_{{帧号}}.jpg]
-
----
-
-## {{知识点 2}}
-
-{{内容摘要}}
-```
-
-## B站跳转链接格式
-
-| 格式 | 说明 |
-|------|------|
-| `?t=秒数` | 跳转到指定秒数 |
-| `?t=分:秒` | 跳转到指定分秒 |
-| `#page=1` | 跳转到多P视频的第2页 |
-
-示例：
-- `https://www.bilibili.com/video/BV1xx411c7mD?t=125`
-- `https://www.bilibili.com/video/BV1xx411c7mD?t=02:05`
-
-## 配置优化
-
-### VAD 检测参数
-
-```python
-model.transcribe(
-    video_path,
-    vad_filter=True,
-    vad_parameters={"threshold": 0.5, "min_speech_duration_ms": 250},
-    word_timestamps=True
-)
-```
-
-### 截帧质量优化
-
-```bash
-# 使用 ffmpeg 参数控制质量
--vf "scale=1920:1080"       # 1080p
--frames:v 1                  # 只取一帧
--q:v 2                       # 高质量 (1-31, 越小越好)
--qmin 2 -qmax 2              # 严格限制质量
-```
-
-## 异步处理建议
-
-使用 Python `asyncio` + `aiohttp` 实现队列处理：
-
-```python
-import asyncio
-from queue import Queue
-
-# 任务队列
-task_queue = Queue()
-completed_queue = Queue()
-
-async def process_video():
-    while not task_queue.empty():
-        url = task_queue.get()
-        try:
-            result = await process_single_video(url)
-            completed_queue.put(result)
-        finally:
-            task_queue.task_done()
-
-# 当任务完成时写入 Obsidian
-async def write_to_obsidian():
-    while not completed_queue.empty():
-        note = completed_queue.get()
-        await write_obsidian_note(note)
-```
+- 章节语义优先截图（替代均匀抽样 fallback）。
+- 笔记 profile（lecture/hands_on/exam）。
+- 图文绑定从“时间点”升级为“章节锚点”。

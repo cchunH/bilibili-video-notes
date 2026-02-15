@@ -1,212 +1,104 @@
-# FFmpeg 和 yt-dlp 使用指南
+# API 与命令使用说明（当前实现）
 
-## FFmpeg 快速参考
-
-### 截取视频帧
+## 1. CLI 基本用法
 
 ```bash
-# 从指定时间点截取一帧
-ffmpeg -ss 00:01:30 -i video.mp4 -frames:v 1 frame.jpg
-
-# 720p 高清截图
-ffmpeg -ss 00:01:30 -i video.mp4 -vf "scale=1280:720" -frames:v 1 frame.jpg
-
-# 1080p 高清截图
-ffmpeg -ss 00:01:30 -i video.mp4 -vf "scale=1920:1080" -frames:v 1 frame.jpg
-
-# 每隔 30 秒截取一帧
-ffmpeg -i video.mp4 -vf "fps=1/30" frames/frame_%04d.jpg
-
-# 每隔 1 分钟截取一帧
-ffmpeg -i video.mp4 -vf "fps=1/60" frames/frame_%04d.jpg
+python main.py "<video_url>" [options]
 ```
 
-### 提取音频
+常用参数：
+
+- `--output <path>`：Obsidian 输出目录。
+- `--cache <path>`：缓存目录。
+- `--format ...`：`link screenshot toc summary`（可组合）。
+- `--style <name>`：`detailed|minimal|academic|tutorial|business|meeting_minutes`。
+- `--text-model <model>`：文本模型，默认 `glm-4.7-flash`。
+- `--vision-model <model>`：视觉模型，默认 `glm-4.6v-flashx`。
+- `--vision`：启用视觉增强（会尝试传图给视觉模型）。
+- `--cleanup always`：任务结束总是清理媒体文件。
+- `--max-screenshots <N>`：截图上限。
+
+示例：
 
 ```bash
-# 提取音频并转为 MP3
-ffmpeg -i video.mp4 -vn -acodec libmp3lame -q:a 2 audio.mp3
-
-# 提取音频并转为 AAC
-ffmpeg -i video.mp4 -vn -acodec aac audio.m4a
-
-# 只提取前 10 分钟的音频
-ffmpeg -i video.mp4 -t 600 -vn -acodec libmp3lame -q:a 2 audio.mp3
+python main.py "https://www.bilibili.com/video/BVxxxx" \
+  --format summary screenshot \
+  --output "D:/Notes" \
+  --max-screenshots 6 \
+  --cleanup always
 ```
 
-### 视频转音频
+## 2. 环境变量与优先级
+
+优先级：`CLI 参数 > 新键 > 旧键兼容 > 默认值`
+
+### 2.1 LLM
+
+- `LLM_PROVIDER`（默认 `glm`）
+- `LLM_API_KEY`（或 `GLM_API_KEY`）
+- `LLM_BASE_URL`（兼容 `BASE_URL`）
+- `LLM_TEXT_MODEL`（兼容 `LLM_MODEL` / `MODEL_NAME`）
+- `LLM_VISION_MODEL`
+
+### 2.2 路径
+
+- `OUTPUT_DIR`
+- `CACHE_DIR`
+- `COOKIES_FILE`
+
+### 2.3 转写
+
+- `TRANSCRIBER_TYPE`（默认 `fast-whisper`）
+- `WHISPER_MODEL`（默认 `base`）
+- `WHISPER_DEVICE`（默认 `auto`）
+
+### 2.4 网络（B站下载）
+
+- `BILI_PROXY_MODE=auto|direct|proxy`
+- `BILI_PROXY_URL=http://host:port`
+- `BILI_FORCE_DIRECT=true|false`（旧键兼容）
+- `BILI_DISABLE_COOKIES=true|false`
+
+## 3. 典型调用场景
+
+### 3.1 纯文本稳定模式（推荐首测）
 
 ```bash
-# 转换为纯音频
-ffmpeg -i video.mp4 -vn audio.wav
-
-# 使用 FFmpeg 直接做 ASR (配合 Whisper)
-ffmpeg -i video.mp4 -vn -acodec pcm_s16le -ar 16000 -ac 1 audio.wav
+python main.py "<url>" --format summary --output "D:/Notes" --cleanup always
 ```
 
-### 批量处理
+### 3.2 文本 + 截图模式
 
 ```bash
-# 批量截帧
-for i in {1..100}; do
-    ffmpeg -ss $(($i * 30)) -i video.mp4 -frames:v 1 frame_$i.jpg
-done
-
-# 使用 pattern 模式 (ffmpeg >= 3.0)
-ffmpeg -i video.mp4 -vf "fps=1/30" frames/frame_%04d.jpg
+python main.py "<url>" --format summary screenshot --max-screenshots 4 --output "D:/Notes"
 ```
 
-## yt-dlp 快速参考
-
-### 基础下载
+### 3.3 视觉模型增强
 
 ```bash
-# 下载视频
-yt-dlp "https://www.bilibili.com/video/BVxxxxx"
-
-# 下载指定格式
-yt-dlp -f "bestvideo+bestaudio" "https://www.bilibili.com/video/BVxxxxx"
-
-# 合并音频视频
-yt-dlp -f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best" "URL"
+python main.py "<url>" --format summary screenshot --vision \
+  --text-model glm-4.7-flash --vision-model glm-4.6v-flashx
 ```
 
-### B站特定配置
+## 4. 输出约定
 
-```bash
-# 使用浏览器 cookies (推荐)
-yt-dlp --cookies-from-browser chrome "https://www.bilibili.com/video/BVxxxxx"
+- 笔记：`<output>/<noteFileName>.md`
+- 截图：`<output>/assets/<noteFileName>/file-*.png`
+- 图片链接：`![](<assets/<noteFileName>/<file>.png>)`
 
-# 使用自定义 cookies 文件
-yt-dlp --cookies cookies.txt "https://www.bilibili.com/video/BVxxxxx"
+## 5. 故障排查速查
 
-# 下载 1080p
-yt-dlp -f "bestvideo[height<=1080]+bestaudio/best[height<=1080]" "URL"
+### 5.1 B站 412
+- 检查 Clash 规则是否将 B站域名设为 `DIRECT`。
+- 尝试 `BILI_PROXY_MODE=direct` 或刷新 cookies。
 
-# 下载字幕
-yt-dlp --write-subs "https://www.bilibili.com/video/BVxxxxx"
-yt-dlp --write-auto-subs --sub-lang zh-Hans "URL"
-```
+### 5.2 无字幕
+- 这是常见情况，会 fallback 到 Whisper。
+- 若失败，安装依赖：`faster-whisper modelscope`。
 
-### B站 4K 下载 (需要 SESSDATA)
+### 5.3 ffmpeg 相关错误
+- 确认 `ffmpeg` 在 PATH，或设置 `FFMPEG_BIN`。
 
-```bash
-# 配置 B站 Cookie
-export BILI_SESSDATA="your_sessdata_here"
-
-# 或在配置文件中设置
-yt-dlp --cookies-from-browser chrome "URL"
-yt-dlp --cookies cookies.txt "URL"
-
-# 下载 4K
-yt-dlp -f "bestvideo[height<=2160]+bestaudio/best[height<=2160]" "URL"
-
-# 下载高质量混合
-yt-dlp -f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]" "URL"
-```
-
-### 视频信息查看
-
-```bash
-# 查看视频信息
-yt-dlp --dump-json "URL"
-
-# 列出所有可用格式
-yt-dlp -F "URL"
-
-# 测试下载速度
-yt-dlp -f "best" --simulate "URL"
-```
-
-### 高级选项
-
-```bash
-# 自定义输出格式
-yt-dlp -o "downloads/%(title)s.%(ext)s" "URL"
-
-# 自定义文件名模板
-yt-dlp -o "video/%(upload_date)s - %(title)s [%(id)s].%(ext)s" "URL"
-
-# 只下载音频
-yt-dlp -x --audio-format mp3 "URL"
-
-# 下载后删除原始视频
-yt-dlp --keep-video "URL"
-
-# 转换为 mp3
-yt-dlp -x --audio-format mp3 --audio-quality 0 "URL"
-```
-
-### B站 URL 特殊处理
-
-```bash
-# BV 号
-yt-dlp "https://www.bilibili.com/video/BV1xx411c7mD"
-
-# av 号
-yt-dlp "https://www.bilibili.com/video/av12345678"
-
-# 视频链接
-yt-dlp "https://b23.tv/xxxxx"
-
-# 播放列表
-yt-dlp "https://www.bilibili.com/bangumi/play/ep123456"
-
-# 分P视频 (默认下载所有)
-yt-dlp "https://www.bilibili.com/video/BVxxxxx?p=1"
-```
-
-## 配置文件 (yt-dlp.conf)
-
-```ini
-# ~/.config/yt-dlp/yt-dlp.conf
-
-[general]
-quiet = false
-verbose = false
-
-[bilibili]
-cookiefile = ~/.config/yt-dlp/cookies.txt
-# 或者
-cookies-from-browser = chrome
-
-[extractor]
-http_headers =
-  User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
-  Accept: */*
-
-[download]
-wrap_playlist = true
-merge_output_format = mp4
-```
-
-## 常见问题
-
-### Q: 为什么下载速度慢？
-A: 检查 SESSDATA 是否正确，尝试使用 CDN 镜像源：
-```bash
-yt-dlp --referer "https://www.bilibili.com" "URL"
-```
-
-### Q: 如何下载带字幕的视频？
-A:
-```bash
-# 下载视频和字幕
-yt-dlp --write-subs --write-auto-subs --sub-lang zh-Hans "URL"
-
-# 合并字幕到视频
-yt-dlp --write-subs --sub-lang zh-Hans --merge-output-format mkv "URL"
-```
-
-### Q: 下载后如何清理临时文件？
-A:
-```bash
-# yt-dlp 默认保留视频文件，添加参数删除
-yt-dlp --keep-video false "URL"
-```
-
-### Q: 如何处理 403 Forbidden 错误？
-A: 添加请求头：
-```bash
-yt-dlp --add-header "Referer:https://www.bilibili.com" "URL"
-```
+### 5.4 Obsidian 图片不显示
+- 确认使用 `![](<assets/...>)` 格式。
+- 检查 `assets/<noteFileName>/` 下对应文件是否存在。

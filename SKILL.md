@@ -70,9 +70,9 @@ python main.py "<url>" \
 - 输出：`{markdown_path, assets_dir, status_path}`
 
 更多细化见：
-- `references/bilinote-analysis.md`
-- `references/mcp-options.md`
-- 仅在需要外部对照信息时读取 `references/`；不要把 `docs/` 作为 skill 执行参考输入。
+- `references/runtime-playbook.md`
+- `references/output-quality-checklist.md`
+- 仅按需读取 `references/` 执行参考；`docs/` 仅用于开发设计，不作为 skill 执行输入。
 
 ## 环境要求
 

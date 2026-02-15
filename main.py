@@ -97,6 +97,12 @@ def main() -> int:
     )
 
     logger.info("有效配置: %s", app_config.cli_summary())
+    if not args.output and not os.getenv("OUTPUT_DIR"):
+        logger.warning(
+            "未显式配置 OUTPUT_DIR，当前使用默认输出目录: %s。"
+            "建议在 .env 中设置 OUTPUT_DIR，避免写到非预期位置。",
+            app_config.paths.output_dir,
+        )
     if args.show_config:
         print(app_config.cli_summary())
         return 0

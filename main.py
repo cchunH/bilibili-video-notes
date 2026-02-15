@@ -58,6 +58,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--whisper-model", default=None)
     parser.add_argument("--device", default=None)
     parser.add_argument("--max-screenshots", type=int, default=None)
+    parser.add_argument("--print-markdown", action="store_true", help="在终端打印完整 Markdown 内容")
+    parser.add_argument("--pause", action="store_true", help="执行完成后等待 Enter 再退出（交互模式）")
 
     # 兼容旧参数（默认忽略策略）
     parser.add_argument("--cleanup-audio", action="store_true", help="已废弃：统一由 --cleanup 控制")
@@ -123,10 +125,22 @@ def main() -> int:
         logger.error("执行失败: %s", exc)
         return 1
 
+    output_path = result.output_path or "<unknown>"
     print("=" * 60)
     print("笔记生成完成")
     print("=" * 60)
-    print(result.markdown)
+    print(f"输出路径: {output_path}")
+    print(f"笔记长度: {len(result.markdown)} 字符")
+
+    if args.print_markdown:
+        print("-" * 60)
+        print(result.markdown)
+
+    if args.pause:
+        try:
+            input("\n按 Enter 键退出...")
+        except EOFError:
+            pass
     return 0
 
 

@@ -10,6 +10,8 @@ venv/
 
 # Local secrets/config
 .env
+.env.local
+*.local
 cookies.txt
 bilibili_cookies.txt
 

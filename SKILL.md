@@ -44,6 +44,14 @@ python main.py "<url>" \
   --format link screenshot toc summary
 ```
 
+快速参数组合：
+- 仅文本笔记：`python main.py "<url>" --format link summary`
+- 图文笔记：`python main.py "<url>" --format link screenshot toc summary --vision`
+- 输出到指定目录：`python main.py "<url>" --output "D:/Notes"`
+- 仅查看摘要信息（不打印全文）：默认行为
+- 需要终端打印全文：追加 `--print-markdown`
+- 交互结束停留：追加 `--pause`
+
 ### 核心模块
 
 - `scripts/note_generator.py`: 任务编排（状态、降级、后处理、清理）。

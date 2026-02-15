@@ -144,7 +144,12 @@ class NoteGenerator:
             )
 
             self._update_status(task_id, "success", f"完成: {output_path}")
-            return NoteResult(markdown=markdown, transcript=transcript, audio_meta=audio_meta)
+            return NoteResult(
+                markdown=markdown,
+                transcript=transcript,
+                audio_meta=audio_meta,
+                output_path=output_path,
+            )
 
         except Exception as exc:
             logger.error("生成笔记失败: %s", exc)
@@ -247,8 +252,12 @@ class NoteGenerator:
         for idx, ts in enumerate(timestamps):
             try:
                 image_paths.append(generate_screenshot(self.video_path, str(vision_dir), ts, idx))
+            except PermissionError as exc:
+                logger.error("视觉增强截图权限不足(%s): %s", ts, exc)
             except ScreenshotError as exc:
                 logger.warning("视觉增强截图失败(%s): %s", ts, exc)
+            except Exception as exc:
+                logger.warning("视觉增强截图异常(%s): %s", ts, exc)
 
         if not image_paths:
             return []

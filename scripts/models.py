@@ -112,12 +112,14 @@ class NoteResult:
     markdown: str                              # 生成的 Markdown
     transcript: TranscriptResult               # 转录结果
     audio_meta: AudioMeta                      # 音频元信息
+    output_path: Optional[str] = None          # 输出文件路径
 
     def to_dict(self) -> dict:
         return {
             'markdown': self.markdown,
             'transcript': self.transcript.to_dict(),
-            'audio_meta': self.audio_meta.to_dict()
+            'audio_meta': self.audio_meta.to_dict(),
+            'output_path': self.output_path,
         }
 
 

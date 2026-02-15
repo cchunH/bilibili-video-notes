@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import os
 import re
+import logging
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 def _first_non_empty(*values: Optional[str]) -> Optional[str]:
@@ -57,8 +60,28 @@ def _normalize_path(raw: str) -> Path:
         if match:
             drive = match.group(1).lower()
             rest = match.group(2).replace("\\", "/")
-            return Path(f"/mnt/{drive}/{rest}")
-    return Path(value).expanduser()
+            candidate = Path(f"/mnt/{drive}/{rest}")
+        else:
+            candidate = Path(value).expanduser()
+    else:
+        if re.match(r"^[A-Za-z]:[\\\\/]", value):
+            return Path(str(PureWindowsPath(value)))
+        candidate = Path(value).expanduser()
+
+    try:
+        resolved = candidate.resolve(strict=False)
+    except Exception as exc:
+        logger.warning("路径解析警告(%s): %s", candidate, exc)
+        return candidate
+
+    probe = resolved
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+
+    if probe.exists() and not os.access(probe, os.W_OK):
+        logger.warning("路径可能不可写: %s", resolved)
+
+    return resolved
 
 
 def _provider_key_env(provider: str) -> Optional[str]:

@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import logging
 import os
+import re
 import sys
 from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 scripts_dir = Path(__file__).parent / "scripts"
 sys.path.insert(0, str(scripts_dir))
@@ -21,6 +24,16 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+
+PROVIDER_KEY_ENV = {
+    "openai": "OPENAI_API_KEY",
+    "glm": "GLM_API_KEY",
+    "zhipu": "ZHIPU_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "qwen": "QWEN_API_KEY",
+    "moonshot": "MOONSHOT_API_KEY",
+}
 
 
 def parse_args() -> argparse.Namespace:
@@ -63,6 +76,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--print-markdown", action="store_true", help="在终端打印完整 Markdown 内容")
     parser.add_argument("--pause", action="store_true", help="执行完成后等待 Enter 再退出（交互模式）")
     parser.add_argument("--show-config", action="store_true", help="仅打印生效配置并退出")
+    parser.add_argument("--yes", action="store_true", help="跳过执行前确认（自动化场景）")
 
     # 兼容旧参数（默认忽略策略）
     parser.add_argument("--cleanup-audio", action="store_true", help="已废弃：统一由 --cleanup 控制")
@@ -70,6 +84,165 @@ def parse_args() -> argparse.Namespace:
 
     parser.add_argument("--extras", default=None, help="附加提示词")
     return parser.parse_args()
+
+
+def _is_interactive() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _to_env_path(raw: str) -> str:
+    value = (raw or "").strip().replace("\\", "/")
+    match = re.match(r"^/mnt/([a-zA-Z])/(.*)$", value)
+    if match:
+        return f"{match.group(1).upper()}:/{match.group(2)}"
+    return value
+
+
+def _upsert_env(path: Path, updates: Dict[str, str]) -> None:
+    if not updates:
+        return
+
+    lines: List[str] = []
+    if path.exists():
+        lines = path.read_text(encoding="utf-8").splitlines()
+
+    applied = set()
+    output: List[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            output.append(line)
+            continue
+        key, _ = line.split("=", 1)
+        key = key.strip()
+        if key in updates:
+            output.append(f"{key}={updates[key]}")
+            applied.add(key)
+        else:
+            output.append(line)
+
+    for key, value in updates.items():
+        if key in applied:
+            continue
+        output.append(f"{key}={value}")
+
+    path.write_text("\n".join(output).rstrip() + "\n", encoding="utf-8")
+
+
+def _required_missing_items(app_config: AppConfig) -> List[Tuple[str, str]]:
+    missing: List[Tuple[str, str]] = []
+    provider = app_config.llm.provider.lower()
+    if provider != "ollama" and not app_config.llm.api_key:
+        env_key = PROVIDER_KEY_ENV.get(provider, "LLM_API_KEY")
+        missing.append((env_key, f"{provider} API Key"))
+    return missing
+
+
+def _prompt_value(label: str, default: Optional[str] = None, secret: bool = False) -> str:
+    while True:
+        suffix = f" [{default}]" if default else ""
+        prompt = f"请输入 {label}{suffix}: "
+        if secret:
+            value = getpass.getpass(prompt)
+        else:
+            value = input(prompt)
+        value = value.strip()
+        if value:
+            return value
+        if default:
+            return default
+        print("该项必填，请重新输入。")
+
+
+def _ensure_persistent_config(args: argparse.Namespace, app_config: AppConfig) -> AppConfig:
+    env_updates: Dict[str, str] = {}
+    missing = _required_missing_items(app_config)
+
+    if missing and not _is_interactive():
+        raise RuntimeError(
+            "缺少必要配置且当前非交互终端。请先在 .env 填写后再运行："
+            + ", ".join(key for key, _ in missing)
+        )
+
+    for env_key, label in missing:
+        value = _prompt_value(label=label, secret=True)
+        env_updates[env_key] = value
+
+    # If path configs are implicit, require confirmation and persist to .env.
+    if not args.output and not os.getenv("OUTPUT_DIR"):
+        default_output = _to_env_path(str(app_config.paths.output_dir))
+        chosen = _prompt_value("OUTPUT_DIR（笔记输出目录）", default=default_output)
+        env_updates["OUTPUT_DIR"] = chosen
+    if not args.cache and not os.getenv("CACHE_DIR"):
+        default_cache = _to_env_path(str(app_config.paths.cache_dir))
+        chosen = _prompt_value("CACHE_DIR（缓存目录）", default=default_cache)
+        env_updates["CACHE_DIR"] = chosen
+    if not args.cookies and not os.getenv("COOKIES_FILE"):
+        default_cookie = "bilibili_cookies.txt" if Path("bilibili_cookies.txt").exists() else app_config.paths.cookies_file
+        chosen = _prompt_value("COOKIES_FILE（cookies 文件路径）", default=default_cookie)
+        env_updates["COOKIES_FILE"] = chosen
+
+    if env_updates:
+        env_path = Path(".env")
+        _upsert_env(env_path, env_updates)
+        for key, value in env_updates.items():
+            os.environ[key] = value
+        logger.info("已将配置写入 %s: %s", env_path, ", ".join(sorted(env_updates.keys())))
+
+        return AppConfig.from_sources(
+            provider=args.provider,
+            api_key=args.api_key,
+            api_base=args.api_base,
+            text_model=args.text_model,
+            model_compat=args.model,
+            vision_model=args.vision_model,
+            enable_vision=args.vision,
+            enable_thinking=args.thinking,
+            output_dir=args.output,
+            cache_dir=args.cache,
+            cookies_file=args.cookies,
+            assets_dir_name=args.assets_dir_name,
+            note_subdir=args.note_subdir,
+            transcriber_type=args.transcriber,
+            whisper_model=args.whisper_model,
+            device=args.device,
+            max_screenshots=args.max_screenshots,
+            cleanup_policy=args.cleanup,
+        )
+
+    return app_config
+
+
+def _print_run_confirmation(args: argparse.Namespace, app_config: AppConfig) -> None:
+    print("=" * 60)
+    print("执行前配置确认")
+    print("=" * 60)
+    print(f"视频链接: {args.video_url}")
+    print(f"平台: {args.platform}")
+    print(f"输出格式: {' '.join(args.format)}")
+    print(f"LLM: {app_config.llm.provider} / {app_config.llm.text_model}")
+    print(f"视觉模型: {app_config.llm.vision_model} (vision={app_config.pipeline.enable_vision})")
+    print(f"输出目录: {app_config.paths.output_dir}")
+    print(f"笔记子目录: {app_config.paths.note_subdir or '<none>'}")
+    print(f"附件目录名: {app_config.paths.assets_dir_name}")
+    print(f"缓存目录: {app_config.paths.cache_dir}")
+    print(f"cookies: {app_config.paths.cookies_file}")
+    print(f"清理策略: {app_config.pipeline.cleanup_policy}")
+
+
+def _confirm_before_run(args: argparse.Namespace, app_config: AppConfig) -> bool:
+    _print_run_confirmation(args, app_config)
+
+    if args.yes:
+        logger.info("已通过 --yes 跳过交互确认。")
+        return True
+
+    if not _is_interactive():
+        logger.error("当前非交互终端，无法进行执行前确认。请在交互终端运行，或显式使用 --yes。")
+        return False
+
+    choice = input("确认以上配置并开始执行？[y/N]: ").strip().lower()
+    return choice in {"y", "yes"}
 
 
 def main() -> int:
@@ -96,16 +269,15 @@ def main() -> int:
         cleanup_policy=args.cleanup,
     )
 
+    app_config = _ensure_persistent_config(args, app_config)
     logger.info("有效配置: %s", app_config.cli_summary())
-    if not args.output and not os.getenv("OUTPUT_DIR"):
-        logger.warning(
-            "未显式配置 OUTPUT_DIR，当前使用默认输出目录: %s。"
-            "建议在 .env 中设置 OUTPUT_DIR，避免写到非预期位置。",
-            app_config.paths.output_dir,
-        )
     if args.show_config:
         print(app_config.cli_summary())
         return 0
+
+    if not _confirm_before_run(args, app_config):
+        print("已取消执行。")
+        return 2
 
     config = NoteGeneratorConfig(
         output_dir=str(app_config.paths.output_dir),

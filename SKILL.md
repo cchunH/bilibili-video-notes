@@ -37,6 +37,7 @@ python main.py "https://www.bilibili.com/video/BVxxxx"
 2. 若未配置输出目录，优先读取 `.env` 中 `OUTPUT_DIR`；仍为空时才使用默认目录。
 3. 不在命令行明文传 `--api-key`，优先使用 `.env`。
 4. 生成完成后检查笔记中是否包含 `![](` 图片引用；若无引用应触发自动补全。
+5. 执行前必须进行配置确认；缺失关键配置时应先询问并写入 `.env` 持久化后再执行。
 
 常用参数：
 ```bash
@@ -59,6 +60,7 @@ python main.py "<url>" \
 - 需要终端打印全文：追加 `--print-markdown`
 - 交互结束停留：追加 `--pause`
 - 仅查看当前生效配置：追加 `--show-config`
+- 自动化无交互场景：可显式传 `--yes` 跳过确认
 
 ### 核心模块
 

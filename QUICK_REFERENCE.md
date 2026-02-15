@@ -32,6 +32,9 @@ python main.py "<url>" --pause
 
 # 先看生效配置，避免写到错误目录
 python main.py "<url>" --show-config
+
+# 自动化执行（跳过交互确认）
+python main.py "<url>" --yes
 ```
 
 ## 关键环境变量
@@ -72,3 +75,4 @@ BILI_PROXY_MODE=auto
 - `字幕获取失败`：会自动 fallback 到 whisper 转写。
 - `模型超时/失败`：检查 `GLM_API_KEY`、`LLM_BASE_URL`、代理是否可达。
 - 没有截图：确认包含 `--format screenshot`，且视频下载成功。
+- 运行前会要求配置确认；如需无交互运行，请显式加 `--yes`。

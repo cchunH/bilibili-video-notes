@@ -1,9 +1,17 @@
 ---
 name: bilibili-video-notes
-description: 从视频链接自动生成结构化学习笔记并写入 Obsidian。使用于需要“下载/字幕或转写/关键截图/AI总结/落盘清理”一体化流程的场景，支持 B 站为主并可扩展到其他平台，支持通过环境变量或参数配置 LLM API Key、模型和输出策略。
+description: 从视频链接自动生成结构化学习笔记并写入 Obsidian。用于“下载/字幕或转写/知识点总结/可选截图/落盘清理”一体化任务。用户提到 B站课程、BV 链接、视频笔记自动化、Obsidian 输出、截图增强、412 下载问题、GLM 调用或转写失败排查时应触发。
 ---
 
 # Bilibili Video Notes
+
+## 触发条件
+
+当请求满足以下任一项时使用本 skill：
+- 需要把 B站视频自动整理为结构化学习笔记。
+- 需要输出到 Obsidian（含附件目录策略）。
+- 需要排查下载失败、412、代理冲突、字幕/转写/模型调用失败。
+- 需要调优图文关系（截图时间点、章节语义映射、降级策略）。
 
 ## 目标
 
@@ -72,17 +80,36 @@ python main.py "<url>" \
 更多细化见：
 - `references/runtime-playbook.md`
 - `references/output-quality-checklist.md`
-- 仅按需读取 `references/` 执行参考；`docs/` 仅用于开发设计，不作为 skill 执行输入。
+- 仅按需读取 `references/` 执行参考；`docs/` 仅用于开发设计，不作为默认执行输入。
+
+## References 使用指南
+
+- 需要决定“先文本后截图、失败如何降级、网络/字幕策略”时，读取 `references/runtime-playbook.md`。
+- 需要在生成后做快速质检（结构、图文、链接、落盘）时，读取 `references/output-quality-checklist.md`。
+- 若请求只涉及局部代码改动且不涉及运行策略，可不读取 `references/`。
+- `docs/` 中的设计稿、调研稿仅在用户明确要求设计讨论时读取。
+
+## Assets 使用说明
+
+- `assets/obsidian_template.md` 为 Obsidian 输出模板参考（用于结构与样式约束）。
+- 默认流程不直接复制该文件；按需将其中结构规则映射到 `prompt_builder` 或后处理逻辑。
+- 若用户要求定制最终成品样式，先参考该模板再调整输出。
 
 ## 环境要求
 
 - Python 3.10+
-- 依赖：`yt-dlp`, `openai`, `faster-whisper`, `Pillow`, `python-dotenv`
+- 依赖：见 `requirements.txt`
 - 系统可用 `ffmpeg`（必须在 PATH）
 
 安装示例：
 ```bash
-pip install yt-dlp openai faster-whisper pillow python-dotenv modelscope
+pip install -r requirements.txt
+```
+
+环境变量模板：
+
+```bash
+cp .env.example .env
 ```
 
 ## 可靠性规则

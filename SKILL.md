@@ -71,8 +71,13 @@ python main.py "<url>" \
 
 更多细化见：
 - `references/bilinote-analysis.md`
-- `references/redesign-plan.md`
 - `references/mcp-options.md`
+
+开发设计文档（不作为参考资料）见：
+- `docs/redesign-plan.md`
+- `docs/workflow.md`
+- `docs/api_usage.md`
+- `docs/prompt_templates.md`
 
 ## 环境要求
 

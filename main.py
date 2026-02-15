@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import getpass
 import logging
 import os
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 scripts_dir = Path(__file__).parent / "scripts"
 sys.path.insert(0, str(scripts_dir))
@@ -34,6 +35,21 @@ PROVIDER_KEY_ENV = {
     "qwen": "QWEN_API_KEY",
     "moonshot": "MOONSHOT_API_KEY",
 }
+
+
+class ConfigWorkflowError(RuntimeError):
+    def __init__(self, title: str, details: List[str], exit_code: int = 2):
+        super().__init__(title)
+        self.title = title
+        self.details = details
+        self.exit_code = exit_code
+
+
+class PromptRequirement(NamedTuple):
+    env_key: str
+    label: str
+    default: Optional[str]
+    secret: bool = False
 
 
 def parse_args() -> argparse.Namespace:
@@ -104,6 +120,52 @@ def _to_env_path(raw: str) -> str:
     return value
 
 
+def _parse_env_map(lines: List[str]) -> Dict[str, str]:
+    env_map: Dict[str, str] = {}
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not key:
+            continue
+        env_map[key] = value.strip()
+    return env_map
+
+
+def _bootstrap_env_file(env_path: Path, example_path: Path) -> None:
+    """Ensure .env keeps a full baseline and won't collapse to a few keys."""
+    if not example_path.exists():
+        return
+
+    example_lines = example_path.read_text(encoding="utf-8").splitlines()
+    if not env_path.exists():
+        shutil.copyfile(example_path, env_path)
+        return
+
+    env_lines = env_path.read_text(encoding="utf-8").splitlines()
+    env_map = _parse_env_map(env_lines)
+
+    missing_lines: List[str] = []
+    for line in example_lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            continue
+        key = line.split("=", 1)[0].strip()
+        if key not in env_map:
+            missing_lines.append(line)
+
+    if not missing_lines:
+        return
+
+    output = env_lines[:]
+    output.append("")
+    output.append("# Auto-added missing keys from .env.example")
+    output.extend(missing_lines)
+    env_path.write_text("\n".join(output).rstrip() + "\n", encoding="utf-8")
+
+
 def _upsert_env(path: Path, updates: Dict[str, str]) -> None:
     if not updates:
         return
@@ -160,33 +222,62 @@ def _prompt_value(label: str, default: Optional[str] = None, secret: bool = Fals
         print("该项必填，请重新输入。")
 
 
-def _ensure_persistent_config(args: argparse.Namespace, app_config: AppConfig) -> Tuple[AppConfig, Dict[str, str]]:
-    env_updates: Dict[str, str] = {}
-    missing = _required_missing_items(app_config)
+def _collect_prompt_requirements(args: argparse.Namespace, app_config: AppConfig) -> List[PromptRequirement]:
+    requirements: List[PromptRequirement] = []
 
-    if missing and not _is_interactive():
-        raise RuntimeError(
-            "缺少必要配置且当前非交互终端。请先在 .env 填写后再运行："
-            + ", ".join(key for key, _ in missing)
-        )
+    for env_key, label in _required_missing_items(app_config):
+        requirements.append(PromptRequirement(env_key=env_key, label=label, default=None, secret=True))
 
-    for env_key, label in missing:
-        value = _prompt_value(label=label, secret=True)
-        env_updates[env_key] = value
-
-    # If path configs are implicit, require confirmation and persist to .env.
     if not args.output and not os.getenv("OUTPUT_DIR"):
         default_output = _to_env_path(str(app_config.paths.output_dir))
-        chosen = _prompt_value("OUTPUT_DIR（笔记输出目录）", default=default_output)
-        env_updates["OUTPUT_DIR"] = chosen
+        requirements.append(
+            PromptRequirement(
+                env_key="OUTPUT_DIR",
+                label="OUTPUT_DIR（笔记输出目录）",
+                default=default_output,
+                secret=False,
+            )
+        )
     if not args.cache and not os.getenv("CACHE_DIR"):
         default_cache = _to_env_path(str(app_config.paths.cache_dir))
-        chosen = _prompt_value("CACHE_DIR（缓存目录）", default=default_cache)
-        env_updates["CACHE_DIR"] = chosen
+        requirements.append(
+            PromptRequirement(
+                env_key="CACHE_DIR",
+                label="CACHE_DIR（缓存目录）",
+                default=default_cache,
+                secret=False,
+            )
+        )
     if not args.cookies and not os.getenv("COOKIES_FILE"):
         default_cookie = "bilibili_cookies.txt" if Path("bilibili_cookies.txt").exists() else app_config.paths.cookies_file
-        chosen = _prompt_value("COOKIES_FILE（cookies 文件路径）", default=default_cookie)
-        env_updates["COOKIES_FILE"] = chosen
+        requirements.append(
+            PromptRequirement(
+                env_key="COOKIES_FILE",
+                label="COOKIES_FILE（cookies 文件路径）",
+                default=default_cookie,
+                secret=False,
+            )
+        )
+
+    return requirements
+
+
+def _ensure_persistent_config(args: argparse.Namespace, app_config: AppConfig) -> Tuple[AppConfig, Dict[str, str]]:
+    _bootstrap_env_file(Path(".env"), Path(".env.example"))
+    env_updates: Dict[str, str] = {}
+    requirements = _collect_prompt_requirements(args, app_config)
+
+    if requirements and not _is_interactive():
+        details = [
+            f"- {item.env_key}: {item.label}{f' (建议: {item.default})' if item.default else ''}"
+            for item in requirements
+        ]
+        details.append("请先在 .env 填写上述配置，或在交互终端运行以便引导填写。")
+        raise ConfigWorkflowError("缺少必要配置，无法在非交互模式继续执行", details, exit_code=2)
+
+    for item in requirements:
+        value = _prompt_value(label=item.label, default=item.default, secret=item.secret)
+        env_updates[item.env_key] = value
 
     if env_updates:
         env_path = Path(".env")
@@ -218,6 +309,34 @@ def _ensure_persistent_config(args: argparse.Namespace, app_config: AppConfig) -
         return refreshed, env_updates
 
     return app_config, env_updates
+
+
+def _print_config_error(exc: ConfigWorkflowError) -> None:
+    print("=" * 60)
+    print("配置检查未通过")
+    print("=" * 60)
+    print(exc.title)
+    for detail in exc.details:
+        print(detail)
+    print("")
+    print("可选操作：")
+    print("1. 手动编辑 .env 后重试")
+    print("2. 在交互终端直接运行，让程序引导填写")
+    print("3. 仅查看当前配置：python main.py \"<url>\" --show-config")
+
+
+def _print_show_config(app_config: AppConfig, args: argparse.Namespace) -> None:
+    print("=" * 60)
+    print("当前生效配置")
+    print("=" * 60)
+    print(app_config.cli_summary())
+    missing = _collect_prompt_requirements(args, app_config)
+    if missing:
+        print("")
+        print("缺失配置（执行前建议补充）：")
+        for item in missing:
+            default_part = f" (建议: {item.default})" if item.default else ""
+            print(f"- {item.env_key}: {item.label}{default_part}")
 
 
 def _print_run_confirmation(args: argparse.Namespace, app_config: AppConfig) -> None:
@@ -311,11 +430,17 @@ def main() -> int:
         cleanup_policy=args.cleanup,
     )
 
-    app_config, env_updates = _ensure_persistent_config(args, app_config)
-    logger.info("有效配置: %s", app_config.cli_summary())
     if args.show_config:
-        print(app_config.cli_summary())
+        _print_show_config(app_config, args)
         return 0
+
+    try:
+        app_config, env_updates = _ensure_persistent_config(args, app_config)
+    except ConfigWorkflowError as exc:
+        _print_config_error(exc)
+        return exc.exit_code
+
+    logger.info("有效配置: %s", app_config.cli_summary())
 
     if not _confirm_before_run(args, app_config, env_updates):
         print("已取消执行。")

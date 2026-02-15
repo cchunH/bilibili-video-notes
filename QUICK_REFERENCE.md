@@ -87,3 +87,4 @@ BILI_PROXY_MODE=auto
 - `模型超时/失败`：检查 `GLM_API_KEY`、`LLM_BASE_URL`、代理是否可达。
 - 没有截图：确认包含 `--format screenshot`，且视频下载成功。
 - 运行前会要求配置确认；如需无交互运行，请显式加 `--yes`。
+- `.env` 只剩少量键：运行时会自动按 `.env.example` 补齐缺失键（不覆盖已有值）。

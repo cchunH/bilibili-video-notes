@@ -39,6 +39,31 @@ class MainConfigGuardTests(unittest.TestCase):
             missing = main._required_missing_items(app)
             self.assertEqual(missing, [])
 
+    def test_bootstrap_env_file_create_from_example(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            env_path = base / ".env"
+            example_path = base / ".env.example"
+            example_path.write_text("A=1\nB=2\n", encoding="utf-8")
+
+            main._bootstrap_env_file(env_path, example_path)
+            self.assertTrue(env_path.exists())
+            self.assertEqual(env_path.read_text(encoding="utf-8"), "A=1\nB=2\n")
+
+    def test_bootstrap_env_file_backfill_missing_keys(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            env_path = base / ".env"
+            example_path = base / ".env.example"
+            env_path.write_text("OUTPUT_DIR=D:/Notes\nNOTE_SUBDIR=bilibili\nASSETS_DIR_NAME=assets\n", encoding="utf-8")
+            example_path.write_text("OUTPUT_DIR=notes\nNOTE_SUBDIR=\nASSETS_DIR_NAME=assets\nGLM_API_KEY=your_key\n", encoding="utf-8")
+
+            main._bootstrap_env_file(env_path, example_path)
+            text = env_path.read_text(encoding="utf-8")
+            self.assertIn("OUTPUT_DIR=D:/Notes", text)
+            self.assertIn("GLM_API_KEY=your_key", text)
+            self.assertIn("Auto-added missing keys", text)
+
     def _build_args(self, **kwargs):
         base = {
             "video_url": "https://www.bilibili.com/video/BV1",
@@ -78,6 +103,25 @@ class MainConfigGuardTests(unittest.TestCase):
         with patch("main._is_interactive", return_value=False):
             ok = main._confirm_before_run(args, AppConfig.from_sources(), env_updates={})
         self.assertTrue(ok)
+
+    def test_ensure_persistent_config_raises_friendly_error_non_interactive(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            (base / ".env.example").write_text(
+                "LLM_PROVIDER=glm\nGLM_API_KEY=your_glm_api_key_here\nOUTPUT_DIR=notes\nCACHE_DIR=cache\nCOOKIES_FILE=cookies.txt\n",
+                encoding="utf-8",
+            )
+            prev = Path.cwd()
+            try:
+                os.chdir(base)
+                with patch.dict(os.environ, {"LLM_PROVIDER": "glm"}, clear=True), \
+                     patch("main._is_interactive", return_value=False):
+                    app = AppConfig.from_sources()
+                    args = self._build_args(confirm_level="strict")
+                    with self.assertRaises(main.ConfigWorkflowError):
+                        main._ensure_persistent_config(args, app)
+            finally:
+                os.chdir(prev)
 
 
 if __name__ == "__main__":

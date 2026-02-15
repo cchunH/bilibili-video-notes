@@ -36,6 +36,7 @@
    - Bash 环境不要执行 PowerShell 命令（`Get-ChildItem` 等）。
    - Windows PowerShell 环境不要执行 GNU `dir /s /b` 风格参数。
 3. 缺失关键配置时，先询问用户并写入 `.env` 后再运行主流程。
+   - `.env` 不完整时，先按 `.env.example` 自动补齐缺失键，再写入新增值。
 4. 主流程启动前输出配置摘要并按分级确认：
    - `strict`: 每次确认
    - `soft`: 关键变更时确认

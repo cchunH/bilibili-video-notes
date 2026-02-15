@@ -72,12 +72,7 @@ python main.py "<url>" \
 更多细化见：
 - `references/bilinote-analysis.md`
 - `references/mcp-options.md`
-
-开发设计文档（不作为参考资料）见：
-- `docs/redesign-plan.md`
-- `docs/workflow.md`
-- `docs/api_usage.md`
-- `docs/prompt_templates.md`
+- 仅在需要外部对照信息时读取 `references/`；不要把 `docs/` 作为 skill 执行参考输入。
 
 ## 环境要求
 

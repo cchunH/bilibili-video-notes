@@ -62,6 +62,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-screenshots", type=int, default=None)
     parser.add_argument("--print-markdown", action="store_true", help="在终端打印完整 Markdown 内容")
     parser.add_argument("--pause", action="store_true", help="执行完成后等待 Enter 再退出（交互模式）")
+    parser.add_argument("--show-config", action="store_true", help="仅打印生效配置并退出")
 
     # 兼容旧参数（默认忽略策略）
     parser.add_argument("--cleanup-audio", action="store_true", help="已废弃：统一由 --cleanup 控制")
@@ -96,6 +97,9 @@ def main() -> int:
     )
 
     logger.info("有效配置: %s", app_config.cli_summary())
+    if args.show_config:
+        print(app_config.cli_summary())
+        return 0
 
     config = NoteGeneratorConfig(
         output_dir=str(app_config.paths.output_dir),

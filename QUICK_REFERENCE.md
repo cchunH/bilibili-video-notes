@@ -29,6 +29,9 @@ python main.py "<url>" --print-markdown
 
 # 执行完停留（交互模式）
 python main.py "<url>" --pause
+
+# 先看生效配置，避免写到错误目录
+python main.py "<url>" --show-config
 ```
 
 ## 关键环境变量
@@ -55,6 +58,7 @@ BILI_PROXY_MODE=auto
 - `ASSETS_DIR_NAME`：附件根目录名，默认 `assets`，可改为 `attachments`。
 - `--output/--cache/--cookies` 优先级高于环境变量。
 - Windows 与 Linux 都支持；在 WSL 下 `D:/Notes` 会自动映射为 `/mnt/d/Notes`。
+- 若 `.env` 未配置 `OUTPUT_DIR`，且本机存在 `D:/Notes`，会优先使用该目录。
 
 ## 网络与代理速查
 

@@ -24,9 +24,21 @@
 
 ## 4. 输出与路径策略
 
-- 笔记输出：`<output>/<note>.md`
-- 截图输出：`<output>/assets/<note>/file-*.png`
-- 图片链接格式固定：`![](<assets/...>)`
+- 笔记输出：`<output>/<note_subdir>/<note>.md`
+- 截图输出：`<output>/<note_subdir>/<assets_dir_name>/<note>/file-*.png`
+- 图片链接格式：`![](<{assets_dir_name}/...>)`
+- 若配置缺失，优先读取 `.env`；仅在未配置时回落默认目录。
+
+## 4.1 Agent 防错执行规范
+
+1. 先执行 `python main.py "<url>" --show-config` 确认路径和模型。
+2. 不混用 shell 语法：
+   - Bash 环境不要执行 PowerShell 命令（`Get-ChildItem` 等）。
+   - Windows PowerShell 环境不要执行 GNU `dir /s /b` 风格参数。
+3. 生成后先读输出 markdown，再确认：
+   - 是否有 `## 截图一览`
+   - 是否有 `![](` 图片引用
+   - 引用路径对应文件真实存在
 
 ## 5. 清理策略
 

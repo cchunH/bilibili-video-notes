@@ -47,6 +47,14 @@ class ConfigPathTests(unittest.TestCase):
             self.assertEqual(app.paths.assets_dir_name, "assets/images")
             self.assertEqual(app.paths.note_subdir, "notes/weekly")
 
+    def test_default_output_prefers_d_notes_if_exists(self):
+        with patch.object(cfg.os, "name", "nt"), \
+             patch.dict(cfg.os.environ, {"CACHE_DIR": "D:/Cache"}, clear=True), \
+             patch("config.Path.exists", return_value=True):
+            app = cfg.AppConfig.from_sources()
+            normalized = str(app.paths.output_dir).replace("\\", "/")
+            self.assertEqual(normalized, "D:/Notes")
+
 
 if __name__ == "__main__":
     unittest.main()

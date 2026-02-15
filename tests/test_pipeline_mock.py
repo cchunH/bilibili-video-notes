@@ -292,6 +292,89 @@ class MockPipelineTests(unittest.TestCase):
             self.assertIn("bilibili", note_path.parts)
 
     @patch("note_generator.resolve_ffmpeg", return_value="/usr/bin/ffmpeg")
+    def test_auto_fill_references_from_cache_frames(self, _mock_which):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cache = root / "cache"
+            notes = root / "notes"
+            cache.mkdir(parents=True, exist_ok=True)
+            notes.mkdir(parents=True, exist_ok=True)
+            (cache / "frames").mkdir(parents=True, exist_ok=True)
+
+            audio_file = cache / "BV6.mp3"
+            video_file = cache / "BV6.mp4"
+            audio_file.write_bytes(b"audio")
+            video_file.write_bytes(b"video")
+
+            class Downloader:
+                def download_audio(self, *_):
+                    return AudioMeta(
+                        video_id="BV6x",
+                        title="缓存截图补全课程",
+                        duration=90,
+                        platform="bilibili",
+                        file_path=str(audio_file),
+                        raw_info={"tags": []},
+                    )
+
+                def download_video(self, *_):
+                    return str(video_file)
+
+                def download_subtitles(self, *_):
+                    return TranscriptResult(
+                        language="zh",
+                        full_text="截图测试",
+                        segments=[TranscriptSegment(start=5, end=10, text="截图测试")],
+                    )
+
+            class NoMarkerLLMRouter(DummyLLMRouter):
+                def __init__(self):
+                    super().__init__(
+                        text_response=(
+                            "## 核心概念\n内容\n"
+                            "## 方法与步骤\n内容\n"
+                            "## 常见误区/注意事项\n内容\n"
+                            "## 实操要点\n内容\n"
+                            "## 术语与速查\n内容\n"
+                            "## AI 总结\n内容"
+                        )
+                    )
+
+            def fake_generate_screenshot(video_path, output_dir, timestamp, index, **kwargs):
+                out = Path(output_dir)
+                out.mkdir(parents=True, exist_ok=True)
+
+                # Vision/cache frames succeed
+                if out.name == "frames":
+                    p = out / f"screenshot_{index:04d}_{timestamp:06d}.jpg"
+                    p.write_bytes(b"jpg")
+                    return str(p)
+
+                # Embed-to-assets fails, trigger auto-fill from cache frames
+                raise RuntimeError("embed failed")
+
+            cfg = NoteGeneratorConfig(
+                output_dir=str(notes),
+                cache_dir=str(cache),
+                cleanup_policy="always",
+                enable_vision=True,
+            )
+
+            with patch("note_generator.BilibiliDownloader", return_value=Downloader()), \
+                 patch("note_generator.get_transcriber", return_value=DummyTranscriber()), \
+                 patch("note_generator.LLMRouter", return_value=NoMarkerLLMRouter()), \
+                 patch("note_generator.generate_screenshot", side_effect=fake_generate_screenshot):
+                generator = NoteGenerator(cfg)
+                result = generator.generate(
+                    video_url="https://www.bilibili.com/video/BV6x",
+                    output_format=["summary", "screenshot"],
+                    task_id="taskok06",
+                )
+
+            self.assertIn("## 截图一览", result.markdown)
+            self.assertIn("![](<assets/缓存截图补全课程/file-", result.markdown)
+
+    @patch("note_generator.resolve_ffmpeg", return_value="/usr/bin/ffmpeg")
     def test_screenshot_fallback_when_no_marker(self, _mock_which):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

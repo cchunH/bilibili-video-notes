@@ -32,6 +32,12 @@ description: 从视频链接自动生成结构化学习笔记并写入 Obsidian�
 python main.py "https://www.bilibili.com/video/BVxxxx"
 ```
 
+执行前防错检查（建议）：
+1. 先跑 `python main.py "<url>" --show-config`，确认 `output/note_subdir/assets_dir` 是否符合预期。
+2. 若未配置输出目录，优先读取 `.env` 中 `OUTPUT_DIR`；仍为空时才使用默认目录。
+3. 不在命令行明文传 `--api-key`，优先使用 `.env`。
+4. 生成完成后检查笔记中是否包含 `![](` 图片引用；若无引用应触发自动补全。
+
 常用参数：
 ```bash
 python main.py "<url>" \
@@ -52,6 +58,7 @@ python main.py "<url>" \
 - 仅查看摘要信息（不打印全文）：默认行为
 - 需要终端打印全文：追加 `--print-markdown`
 - 交互结束停留：追加 `--pause`
+- 仅查看当前生效配置：追加 `--show-config`
 
 ### 核心模块
 

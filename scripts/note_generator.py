@@ -6,6 +6,8 @@ from __future__ import annotations
 import os
 import uuid
 import logging
+import shutil
+import re
 from pathlib import Path
 from typing import List, Optional, Tuple
 from datetime import datetime
@@ -310,6 +312,12 @@ class NoteGenerator:
             output_root=output_root,
             note_file_name=note_file_name,
         )
+        if "screenshot" in output_format:
+            markdown = self._ensure_screenshot_references(
+                markdown,
+                output_root=output_root,
+                note_file_name=note_file_name,
+            )
 
         self._update_status(task_id, "saving", "写入 Obsidian")
         output_path = self._save_to_obsidian(
@@ -410,6 +418,85 @@ class NoteGenerator:
             )
 
         return markdown
+
+    def _ensure_screenshot_references(
+        self,
+        markdown: str,
+        output_root: Path,
+        note_file_name: str,
+    ) -> str:
+        if self._contains_image_markdown(markdown):
+            return markdown
+
+        assets_rel_root = self.config.assets_dir_name
+        assets_dir = output_root / Path(assets_rel_root) / note_file_name
+        assets_dir.mkdir(parents=True, exist_ok=True)
+
+        images = self._list_image_files(assets_dir)
+        if not images:
+            copied = self._promote_cache_frames_to_assets(assets_dir)
+            images = self._list_image_files(assets_dir) if copied else []
+
+        if not images:
+            return markdown
+
+        preview_lines = ["## 截图一览", ""]
+        for image in images[: self.config.max_screenshots]:
+            rel = f"{assets_rel_root}/{note_file_name}/{image.name}"
+            time_text = self._extract_time_hint(image.name)
+            if time_text:
+                preview_lines.append(f"- {self._image_markdown(rel)} - 时间: {time_text}")
+            else:
+                preview_lines.append(f"- {self._image_markdown(rel)}")
+
+        preview_block = "\n".join(preview_lines).strip()
+        if "## 截图一览" in markdown:
+            return f"{markdown}\n\n### 自动补全截图引用\n\n" + "\n".join(preview_lines[2:]) + "\n"
+        return f"{markdown}\n\n{preview_block}\n"
+
+    @staticmethod
+    def _contains_image_markdown(markdown: str) -> bool:
+        pattern = r"!\[[^\]]*\]\(<[^>]+>\)|!\[[^\]]*\]\([^)]+\)"
+        return re.search(pattern, markdown or "") is not None
+
+    @staticmethod
+    def _list_image_files(directory: Path) -> List[Path]:
+        if not directory.exists():
+            return []
+        files = [p for p in directory.iterdir() if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}]
+        return sorted(files, key=lambda p: p.name)
+
+    def _promote_cache_frames_to_assets(self, assets_dir: Path) -> int:
+        frames_dir = self.config.cache_dir / "frames"
+        if not frames_dir.exists():
+            return 0
+
+        frame_files = [
+            p for p in sorted(frames_dir.iterdir(), key=lambda f: f.name)
+            if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+        ]
+        copied = 0
+        for frame in frame_files[: self.config.max_screenshots]:
+            dst_name = self._build_attachment_filename(assets_dir)
+            dst = assets_dir / dst_name
+            try:
+                shutil.copy2(frame, dst)
+                copied += 1
+            except Exception as exc:
+                logger.warning("复制缓存截图失败(%s): %s", frame, exc)
+        if copied:
+            logger.info("已从缓存补全截图引用: %s 张", copied)
+        return copied
+
+    @staticmethod
+    def _extract_time_hint(filename: str) -> Optional[str]:
+        # frame_0001_000121.jpg / screenshot_0001_000121.jpg
+        match = re.search(r"_(\d{6})\.[A-Za-z0-9]+$", filename)
+        if not match:
+            return None
+        raw = match.group(1)
+        seconds = int(raw)
+        return format_time(seconds)
 
     def _replace_screenshot_markers(
         self,

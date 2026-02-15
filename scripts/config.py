@@ -10,6 +10,14 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Optional
 
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    def load_dotenv():
+        return False
+
+load_dotenv()
+
 logger = logging.getLogger(__name__)
 
 
@@ -98,6 +106,31 @@ def _normalize_rel_setting(raw: Optional[str], default: str = "") -> str:
 
     normalized = "/".join(parts)
     return normalized or default
+
+
+def _safe_cwd_join(name: str) -> str:
+    try:
+        return str(Path.cwd() / name)
+    except Exception:
+        return os.path.join(os.getcwd(), name)
+
+
+def _default_output_dir() -> str:
+    # Prefer explicit env if configured.
+    configured = _env("OUTPUT_DIR")
+    if configured:
+        return configured
+
+    # User-friendly fallback on machines that keep notes on D drive.
+    candidates = ["D:/Notes"] if os.name == "nt" else ["/mnt/d/Notes"]
+    for candidate in candidates:
+        try:
+            if Path(candidate).exists():
+                return candidate
+        except Exception:
+            continue
+
+    return _safe_cwd_join("notes")
 
 
 def _provider_key_env(provider: str) -> Optional[str]:
@@ -223,10 +256,10 @@ class AppConfig:
         )
 
         resolved_output_dir = _normalize_path(
-            _first_non_empty(output_dir, _env("OUTPUT_DIR"), str(Path.cwd() / "notes")) or str(Path.cwd() / "notes")
+            _first_non_empty(output_dir, _default_output_dir()) or _default_output_dir()
         )
         resolved_cache_dir = _normalize_path(
-            _first_non_empty(cache_dir, _env("CACHE_DIR"), str(Path.cwd() / "cache")) or str(Path.cwd() / "cache")
+            _first_non_empty(cache_dir, _env("CACHE_DIR"), _safe_cwd_join("cache")) or _safe_cwd_join("cache")
         )
         resolved_cookies = _first_non_empty(cookies_file, _env("COOKIES_FILE"), "cookies.txt") or "cookies.txt"
         resolved_assets_dir_name = _normalize_rel_setting(
